@@ -1,0 +1,49 @@
+# Builds the plugin on every push to main and publishes it as a release named
+# after the commit: date and short sha, such as 2026-12-21-01834a9.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Version from commit date and sha
+        id: version
+        run: |
+          sha=$(git rev-parse --short=7 HEAD)
+          day=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%d)
+          # versionCode must be a number: the commit hour fits and keeps rising.
+          code=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H)
+          name="$day-$sha"
+          jq --arg name "$name" --arg code "$code" \
+            '.versionName = $name | .versionCode = $code' \
+            PluginConfig.json > PluginConfig.json.tmp
+          mv PluginConfig.json.tmp PluginConfig.json
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - run: ./build.sh
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          gh release create "$NAME" BetterSelect.snplg \
+            --target "$GITHUB_SHA" \
+            --title "$NAME" \
+            --notes "Built from $GITHUB_SHA."

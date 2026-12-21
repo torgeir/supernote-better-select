@@ -49,6 +49,10 @@ npm install
 ./build.sh
 ```
 
-This writes `BetterSelect.snplg`. The plugin is plain JavaScript on
+This writes `BetterSelect.snplg`, with version `dev`. Every push to `main`
+builds a release named after the commit's date and short hash, such as
+`2026-12-21-01834a9`, and that name is also the version shown on the device.
+
+The plugin is plain JavaScript on
 [sn-plugin-lib](https://www.npmjs.com/package/sn-plugin-lib), without native
 code. The selection logic is in `index.js` and the geometry in `geometry.js`.
