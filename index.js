@@ -6,7 +6,8 @@
 //   - a closed shape, ending near where it started: every stroke mostly
 //     inside it
 // The lasso can only select by rectangle, so it also takes any stroke lying
-// fully inside the box around the selected strokes.
+// fully inside the box around the selected strokes, and for a line, around
+// the line itself.
 
 import { AppRegistry, Image } from 'react-native';
 import { PluginManager, PluginCommAPI, PluginFileAPI } from 'sn-plugin-lib';
@@ -118,7 +119,10 @@ async function selectWith(penUpElements) {
     await PluginCommAPI.deletePageElements([line.numInPage], page);
 
     if (picked.length > 0) {
-      const rect = growAndClamp(unionBoxes(picked), LASSO_MARGIN, size.width, size.height);
+      // A line's own extent counts too, so lifting its end above a word also
+      // takes what sits above it, like the dot of an i.
+      const boxes = isOutline ? picked : [...picked, lineBox];
+      const rect = growAndClamp(unionBoxes(boxes), LASSO_MARGIN, size.width, size.height);
       await PluginCommAPI.lassoElements(rect);
     }
   } finally {

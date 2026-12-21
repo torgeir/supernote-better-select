@@ -3,26 +3,31 @@
 A Supernote plugin that selects handwriting by drawing across or around it,
 instead of tracing a lasso fully around every stroke.
 
-Tap **Better select** in the note sidebar and draw one stroke. When you lift
-the pen the stroke disappears and the normal lasso selection appears, with its
-usual toolbar (move, copy, delete, and so on):
+Tap **Better select** in the note sidebar, then draw one stroke:
 
-- **A line** selects every stroke it crosses, like the eraser removes every
-  stroke it touches. It may be straight or wind up and down through the
-  letters.
-- **A circle**, a stroke that ends close to where it started, selects every
-  stroke that lies mostly inside it, even ones it doesn't touch.
+```
+Line: selects what it crosses       H━━e━━l━━l━━o
 
-The button arms the plugin for one stroke. Tap it again for the next
-selection. The built-in lasso still works as before.
+                                             ┃
+Hook: also takes the dot                  •  ┃
+                                    H━━e━━i━━┛
+
+Circle: selects what's inside        ╭─────────╮
+                                     │  Hello  │
+                                     ╰─────────╯
+```
+
+The stroke disappears and the normal lasso selection appears, with its usual
+toolbar. A line may wind up and down through the letters. A circle only has
+to end near where it started.
 
 ## Limitation
 
 Plugins can only ask the Supernote to lasso a rectangle, and the lasso selects
 every stroke that lies completely inside it. So besides the strokes you
 crossed or circled, any stroke lying fully inside the box around them is
-selected too, such as the dot of an "i" when you cross its stem and a taller
-letter.
+selected too. For a line the box also covers the line itself, so a line
+running far past the word can take a small word lying near its tail.
 
 ## Install
 
@@ -42,7 +47,7 @@ newer).
 
 ## Build
 
-Needs Node.js and Python 3.
+Needs Node.js, Python 3 and jq.
 
 ```sh
 npm install

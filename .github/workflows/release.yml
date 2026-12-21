@@ -27,16 +27,14 @@ jobs:
         run: |
           sha=$(git rev-parse --short=7 HEAD)
           day=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%d)
-          # versionCode must be a number: the commit hour fits and keeps rising.
-          code=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H)
-          name="$day-$sha"
-          jq --arg name "$name" --arg code "$code" \
-            '.versionName = $name | .versionCode = $code' \
-            PluginConfig.json > PluginConfig.json.tmp
-          mv PluginConfig.json.tmp PluginConfig.json
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "name=$day-$sha" >> "$GITHUB_OUTPUT"
+          # The commit's date and hour, see build.sh.
+          echo "code=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H)" >> "$GITHUB_OUTPUT"
 
       - run: ./build.sh
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
 
       - name: Release
         env:

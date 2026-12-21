@@ -15,7 +15,15 @@ npx react-native bundle \
   --platform android \
   --dev false
 
-cp PluginConfig.json "$out/"
+# The device only installs a higher versionCode over an installed plugin, so
+# use the date and hour, such as 2026122114: readable, rising, and it fits in
+# an int. Releases pass the commit's name and time, local builds are "dev" and
+# now.
+version_name="${VERSION_NAME:-dev}"
+version_code="${VERSION_CODE:-$(TZ=UTC date +%Y%m%d%H)}"
+jq --arg name "$version_name" --arg code "$version_code" \
+  '.versionName = $name | .versionCode = $code' \
+  PluginConfig.json > "$out/PluginConfig.json"
 cp assets/icon.png "$out/icon.png"
 
 rm -f BetterSelect.snplg
