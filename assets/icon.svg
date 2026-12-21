@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- Dashed selection square, as for the lasso. -->
+  <rect x="4" y="14" width="30" height="30" fill="none" stroke="#000"
+        stroke-width="3" stroke-dasharray="5 4"/>
+  <!-- Pen at the top right corner of the square, tip pointing into it. -->
+  <g transform="translate(3 -5) scale(0.8) rotate(45 32 32)">
+    <rect x="27" y="10" width="10" height="26" fill="#fff" stroke="#000" stroke-width="3"/>
+    <path d="M27 36 L32 46 L37 36 Z" fill="#fff" stroke="#000" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="27" y="10" width="10" height="6" fill="#000"/>
+  </g>
+</svg>
