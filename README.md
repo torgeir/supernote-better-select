@@ -17,11 +17,6 @@ Circle: selects what's inside        ╭─────────╮
                                      ╰─────────╯
 ```
 
-Or skip the button: start the stroke with a small fish, an infinity sign with
-the right loop cut open, and carry on into the line or circle without lifting
-the pen. Start at the tail, go left around the body and back out to the right.
-If it selects nothing, the stroke stays on the page.
-
 Links, headings, text boxes and pictures are selected whole when the line
 touches them or the circle holds most of them.
 
@@ -29,7 +24,28 @@ The stroke disappears and the normal lasso selection appears, with its usual
 toolbar. A line may wind up and down through the letters. A circle only has
 to end near where it started.
 
-## Limitation
+## The fish: select without the button
+
+Start the stroke with a small fish and carry on into the line, hook or circle
+without lifting the pen:
+
+```
+╭──╮ ╱  start here
+│   ╳
+╰──╯ ╲━━━H━━e━━l━━l━━o
+```
+
+Start at the tip of the tail, go left around the body, cross your own line and
+continue to the right. The body can be as small as 1–2 mm, but it has to be on
+the left, with the tail pointing right.
+
+A fish that selects nothing stays on the page as ink. If your handwriting
+triggers it, raise `FISH_MIN` in `index.js`.
+
+## Limitations
+
+Selecting clears the note's undo history, with or without the button, as the
+Supernote does that whenever a plugin deletes a stroke.
 
 Plugins can only ask the Supernote to lasso a rectangle, and the lasso selects
 every stroke that lies completely inside it. So besides the strokes you
