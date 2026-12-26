@@ -66,6 +66,11 @@ This writes `BetterSelect.snplg`, with version `dev`. Every push to `main`
 builds a release named after the commit's date and short hash, such as
 `2026-12-21-01834a9`, and that name is also the version shown on the device.
 
+There is no version to bump. `build.sh` also sets the `versionCode`, which the
+device uses to tell which version is newer, to the date and hour in UTC, such
+as `2026122114`. Releases use the commit's time, local builds the current time.
+The version in `package.json` is not used.
+
 The plugin is plain JavaScript on
 [sn-plugin-lib](https://www.npmjs.com/package/sn-plugin-lib), without native
 code. The selection logic is in `index.js` and the geometry in `geometry.js`.
