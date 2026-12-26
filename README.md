@@ -17,6 +17,14 @@ Circle: selects what's inside        ╭─────────╮
                                      ╰─────────╯
 ```
 
+Or skip the button: start the stroke with a small fish, an infinity sign with
+the right loop cut open, and carry on into the line or circle without lifting
+the pen. Start at the tail, go left around the body and back out to the right.
+If it selects nothing, the stroke stays on the page.
+
+Links, headings, text boxes and pictures are selected whole when the line
+touches them or the circle holds most of them.
+
 The stroke disappears and the normal lasso selection appears, with its usual
 toolbar. A line may wind up and down through the letters. A circle only has
 to end near where it started.
