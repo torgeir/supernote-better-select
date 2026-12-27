@@ -91,9 +91,8 @@ H━━e━━l━━l━━o━━━━━━━━━━━╱ ╰──╯
 
 ## Limitations
 
-Selecting clears the note's undo history, as the Supernote does that when a plugin
-removes a stroke, and the fish has to go. Erasing does so only when other strokes lie
-close to the fish.
+Undo may bring the fish back too. When other ink lies within the box around the
+fish, as when you circle something to select it, the note's undo history is cleared.
 
 Plugins can only ask the Supernote to lasso a rectangle, and the lasso selects
 every stroke that lies completely inside it. So besides the strokes you

@@ -191,23 +191,53 @@ async function carryOut(line, points, sign) {
   const linked = others.filter(s => items.some(item => item.members.includes(s.num)));
   const erase =
     sign.erase && taken.length === 0 && ![...items, ...linked].some(o => contains(rect, o.box));
-  // Removing the sign on its own clears the undo history. So erase it along with the
-  // rest, unless that takes more.
-  const together =
-    erase && ![...others, ...items].some(o => contains(around, o.box) && !contains(rect, o.box));
 
+  // Removing the sign on its own clears the undo history, but deleting it from the
+  // lasso does not. So do that, along with what it erases or else by itself, when the
+  // lasso takes nothing more. It may take shapes and items it only touches.
+  const takesOnly = (area, wanted) =>
+    ![...others, ...items].some(
+      o =>
+        (o.e.type === TYPE_STROKE ? contains(area, o.box) : boxesOverlap(area, o.box)) &&
+        !(wanted && contains(wanted, o.box)),
+    );
   await penUp();
-  if (!together) {
+  if (erase && takesOnly(around, rect)) {
+    await PluginCommAPI.lassoElements(around);
+    await deleteLassoed();
+    return;
+  }
+  const own = lassoRect(drawn.box, size);
+  if (!takesOnly(own) || !(await deleteAlone(own))) {
+    await penUp();
     unwrap(await PluginCommAPI.deletePageElements([drawn.num], page));
-    await penUp();
   }
-  await PluginCommAPI.lassoElements(together ? around : rect);
+  await penUp();
+  await PluginCommAPI.lassoElements(rect);
   if (erase) {
-    await penUp();
-    unwrap(await PluginCommAPI.deleteLassoElements());
-    await penUp();
-    await PluginCommAPI.setLassoBoxState(2);
+    await deleteLassoed();
   }
+}
+
+// Deletes what is in the rectangle if that is a single thing, and tells if it was.
+async function deleteAlone(rect) {
+  await PluginCommAPI.lassoElements(rect);
+  const lassoed = unwrap(await PluginCommAPI.getLassoElements());
+  release(lassoed);
+  if (lassoed.length === 1) {
+    await deleteLassoed();
+    return true;
+  }
+  await penUp();
+  await PluginCommAPI.setLassoBoxState(2);
+  return false;
+}
+
+async function deleteLassoed() {
+  await penUp();
+  unwrap(await PluginCommAPI.deleteLassoElements());
+  await penUp();
+  await PluginCommAPI.setLassoBoxState(2);
 }
 
 // With some room around it, in whole pixels, and within the page.
