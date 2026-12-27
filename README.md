@@ -60,8 +60,8 @@ H━━e━━l━━l━━o━━━━━━━━━━━╱ ╰──╯
 
 It follows the same rules as the fish, and can be as pointed as a triangle.
 
-It erases handwriting and shapes, also what lies fully inside the box around what it
-hits. Undo brings it back. With a link, heading, text box or picture among it, it
+It erases handwriting and shapes, also what lies fully inside the box around the line
+and what it hits. Undo brings it back. With a link, heading, text box or picture among it, it
 selects instead.
 
 You can draw several in a row. They go after a short pause.
@@ -91,8 +91,9 @@ H━━e━━l━━l━━o━━━━━━━━━━━╱ ╰──╯
 
 ## Limitations
 
-Undo may bring the fish back too. When other ink lies within the box around the
-fish, as when you circle something to select it, the note's undo history is cleared.
+Undo may bring the fish back too. Selecting clears the note's undo history when
+other ink lies in the box around the fish, as when you circle something. Erasing
+rarely does.
 
 Plugins can only ask the Supernote to lasso a rectangle, and the lasso selects
 every stroke that lies completely inside it. So besides the strokes you
