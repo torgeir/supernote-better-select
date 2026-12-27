@@ -2,7 +2,7 @@
   "pluginID": "bsel0torgeir0001",
   "pluginKey": "BetterSelect",
   "iconPath": "/icon.png",
-  "desc": "Select handwriting by drawing a line across it or a circle around it. Tap the sidebar button, draw one stroke, and the strokes it crosses or encloses are selected with the normal lasso. Reads the strokes on the current page and deletes the stroke you drew to select with.",
+  "desc": "Select handwriting by drawing a line across it or a circle around it. Tap the sidebar button, draw one stroke, and the strokes it crosses or encloses are selected with the normal lasso. Or start the stroke with a small fish to skip the button. Turn the fish around to erase instead. Reads the strokes on the current page, and deletes the stroke you drew and what you erase.",
   "name": "Better Select",
   "author": "torgeir",
   "jsMainPath": "index",
