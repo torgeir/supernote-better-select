@@ -14,13 +14,27 @@ export function bbox(points) {
   return { left, top, right, bottom };
 }
 
-export function boxesOverlap(a, b, margin = 0) {
-  return (
-    a.left - margin <= b.right &&
-    b.left - margin <= a.right &&
-    a.top - margin <= b.bottom &&
-    b.top - margin <= a.bottom
-  );
+export function grow(box, by) {
+  return {
+    left: box.left - by,
+    top: box.top - by,
+    right: box.right + by,
+    bottom: box.bottom + by,
+  };
+}
+
+// Whether the box lies inside the outer one, give or take a few pixels.
+export function contains(outer, box) {
+  const { left, top, right, bottom } = grow(outer, 4);
+  return box.left >= left && box.top >= top && box.right <= right && box.bottom <= bottom;
+}
+
+export function sameBox(a, b) {
+  return contains(a, b) && contains(b, a);
+}
+
+export function boxesOverlap(a, b) {
+  return a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
 }
 
 function cross(ax, ay, bx, by) {
@@ -57,6 +71,23 @@ export function polylinesCross(a, b) {
   return false;
 }
 
+// Whether two polylines cross or come this close to each other.
+export function polylinesTouch(a, b, within) {
+  if (polylinesCross(a, b)) {
+    return true;
+  }
+  for (const [points, line] of [[a, b], [b, a]]) {
+    for (const p of points) {
+      for (let i = 1; i < line.length; i++) {
+        if (distanceToSegment(p, line[i - 1], line[i]) <= within) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 export function unionBoxes(boxes) {
   return {
     left: Math.min(...boxes.map(b => b.left)),
@@ -64,28 +95,6 @@ export function unionBoxes(boxes) {
     right: Math.max(...boxes.map(b => b.right)),
     bottom: Math.max(...boxes.map(b => b.bottom)),
   };
-}
-
-export function growAndClamp(box, margin, width, height) {
-  return {
-    left: Math.max(0, Math.floor(box.left - margin)),
-    top: Math.max(0, Math.floor(box.top - margin)),
-    right: Math.min(width, Math.ceil(box.right + margin)),
-    bottom: Math.min(height, Math.ceil(box.bottom + margin)),
-  };
-}
-
-// Whether the stroke ends near where it started, like a drawn circle: the gap
-// between its ends is at most `tolerance` of the larger side of its box.
-export function isClosed(points, tolerance) {
-  if (points.length < 3) {
-    return false;
-  }
-  const box = bbox(points);
-  const size = Math.max(box.right - box.left, box.bottom - box.top);
-  const first = points[0];
-  const last = points[points.length - 1];
-  return Math.hypot(last.x - first.x, last.y - first.y) <= tolerance * size;
 }
 
 // Ray casting. The polygon is closed implicitly from its last point to its first.
@@ -167,20 +176,16 @@ function rightness(at, path, reach) {
 // around the body, crosses its own path and carries on to the right, straight
 // into whatever it should select. Returns the stroke after the fish, or null
 // when it does not start with one.
-export function afterFish(points, minBody, maxBody, explain = () => {}) {
-  const no = why => {
-    explain(why);
-    return null;
-  };
+export function afterFish(points, minBody, maxBody) {
   if (points.length < 8) {
-    return no('too few points');
+    return null;
   }
   // A small fish is often drawn with hardly any first tail, so that the path
   // only just reaches it. Lengthen that tail a little, straight back.
   const first = points[0];
   const next = points.find(p => Math.hypot(p.x - first.x, p.y - first.y) >= minBody / 3);
   if (!next) {
-    return no('too small');
+    return null;
   }
   const back = minBody / 2 / Math.hypot(next.x - first.x, next.y - first.y);
   const start = {
@@ -207,29 +212,39 @@ export function afterFish(points, minBody, maxBody, explain = () => {}) {
     }
   }
   if (!at) {
-    return no('never crosses itself');
+    return null;
   }
 
   const body = bbox([at, ...path.slice(i, j)]);
   const width = body.right - body.left;
   const height = body.bottom - body.top;
   if (width < minBody || width > maxBody || height < 0.25 * width || height > 2 * width) {
-    return no(`body is ${Math.round(width)} x ${Math.round(height)}`);
+    return null;
   }
   // The body lies left of the crossing. In a handwritten e or l it lies above.
   if (at.x - body.left < 0.6 * width) {
-    return no('body is not left of the crossing');
+    return null;
   }
 
   // Both halves of the tail point right.
   const lead = [at, ...path.slice(0, i).reverse()];
   const leadLength = pathLength(lead);
-  if (leadLength < 0.1 * width || leadLength > 2.5 * width) {
-    return no(`first tail is ${Math.round(leadLength)}, body ${Math.round(width)}`);
+  if (leadLength < 0.1 * width || leadLength > 6 * Math.max(width, height)) {
+    return null;
   }
   const rest = [at, ...path.slice(j)];
-  if (rightness(at, lead, leadLength) < 0 || rightness(at, rest, 0.4 * width) < 0.2) {
-    return no('tails do not both point right');
+  if (rightness(at, lead, leadLength) < 0) {
+    return null;
+  }
+  // A quick fish turns into a loop that leaves up or down instead of right. So
+  // do an a, a d and a 9, so then ask for a clear first tail and a long line.
+  const out = rightness(at, rest, 0.4 * width);
+  const loopy = out < 0.2;
+  if (out < -0.4 || (loopy && leadLength < 0.5 * width)) {
+    return null;
+  }
+  if (loopy && pathLength(rest) < 5 * Math.max(width, height)) {
+    return null;
   }
 
   // The second half of the tail is as long as the first, and selects nothing.
@@ -240,11 +255,11 @@ export function afterFish(points, minBody, maxBody, explain = () => {}) {
     k++;
   }
   const selection = rest.slice(k - 1);
-  return pathLength(selection) >= 0.5 * width ? selection : no('nothing drawn after the fish');
+  return pathLength(selection) >= 0.5 * width ? selection : null;
 }
 
-// The closed outline a stroke ends with, or null. Unlike isClosed it allows a
-// line leading up to the outline, as there is after a fish.
+// The closed outline a stroke ends with, or null: its ends are at most `tolerance`
+// of its size apart. There may be a line leading up to it, as after a fish.
 export function closingOutline(points, tolerance) {
   const last = points[points.length - 1];
   const total = pathLength(points);
@@ -298,4 +313,151 @@ export function boxFractionInside(box, polygon) {
     }
   }
   return fractionInside(grid, polygon);
+}
+
+// How far p is from the line segment a-b.
+function distanceToSegment(p, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l = dx * dx + dy * dy;
+  const t = l === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l));
+  return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+}
+
+// A stroke may start or end with a backwards fish: a tail from the left, across to
+// the right, around the body, which may be as pointed as a triangle, and back
+// across the first line to a second tail on the left. The longer tail is a line of
+// any shape. Returns it, or null when there is no such fish.
+export function afterBackwardsFish(points, minBody, maxBody) {
+  if (points.length < 8) {
+    return null;
+  }
+  const total = pathLength(points);
+  if (total < 3 * minBody) {
+    return null;
+  }
+  const step = Math.max(minBody / 15, total / 400);
+  const path = thin(points, step);
+  const crossings = [];
+  for (let j = 3; j < path.length; j++) {
+    for (let i = 1; i < j - 1; i++) {
+      const at = crossingPoint(path[i - 1], path[i], path[j - 1], path[j]);
+      if (at) {
+        crossings.push({ at, i, j });
+      }
+    }
+  }
+  // Shading and scribbles cross themselves all over.
+  if (crossings.length > 60) {
+    return null;
+  }
+  for (const crossing of crossings) {
+    const rest = longTail(path, crossing, minBody, maxBody);
+    if (rest) {
+      return rest;
+    }
+  }
+  return null;
+}
+
+// The longer tail of the backwards fish that has this crossing in it, or null when
+// the loop between its two passes and the tails that leave it do not make one.
+function longTail(path, { at, i, j }, minBody, maxBody) {
+  // The body is right of the crossing. It may well be drawn askew.
+  const loop = [at, ...path.slice(i, j), at];
+  const box = bbox(loop);
+  const width = box.right - box.left;
+  const height = box.bottom - box.top;
+  const size = Math.max(width, height);
+  if (size < minBody || size > maxBody || width < 0.2 * size || height < 0.2 * size) {
+    return null;
+  }
+  if (box.right - at.x < 0.7 * width) {
+    return null;
+  }
+
+  // It is more or less a triangle, not as round as a handwritten loop: its two other
+  // corners are the points that span the most area with the crossing, and the path
+  // between the corners is fairly straight.
+  let one = 1;
+  let two = 1;
+  let most = 0;
+  const every = Math.max(1, Math.floor(loop.length / 80));
+  for (let m = 1; m < loop.length - 1; m += every) {
+    for (let n = m + every; n < loop.length - 1; n += every) {
+      const area = Math.abs(cross(loop[m].x - at.x, loop[m].y - at.y, loop[n].x - at.x, loop[n].y - at.y));
+      if (area > most) {
+        most = area;
+        one = m;
+        two = n;
+      }
+    }
+  }
+  const tails = [[at, ...path.slice(0, i).reverse()], [at, ...path.slice(j)]];
+  const [tail] = [...tails].sort((a, b) => pathLength(b) - pathLength(a));
+  // Without a line after it, it is not about anything.
+  if (pathLength(tail) < 1.25 * size) {
+    return null;
+  }
+  const slack = 0.14 * pathLength(loop);
+  for (const [from, to] of [[0, one], [one, two], [two, loop.length - 1]]) {
+    for (let n = from; n <= to; n++) {
+      if (distanceToSegment(loop[n], loop[from], loop[to]) > slack) {
+        return null;
+      }
+    }
+  }
+
+  // The tails leave the crossing to the left, fairly straight, one up and one
+  // down.
+  const ends = [];
+  for (const tail of tails) {
+    let n = 1;
+    while (n < tail.length - 1 && Math.hypot(tail[n].x - at.x, tail[n].y - at.y) < 0.3 * size) {
+      n++;
+    }
+    const dx = tail[n].x - at.x;
+    const dy = tail[n].y - at.y;
+    const reach = Math.hypot(dx, dy);
+    if (reach < 0.12 * size || dx > -0.1 * reach) {
+      return null;
+    }
+    if (reach < 0.85 * pathLength(tail.slice(0, n + 1))) {
+      return null;
+    }
+    ends.push(dy);
+  }
+  return ends[0] * ends[1] < 0 ? tail : null;
+}
+
+// The outline of a shape as closely spaced points, like those of a stroke.
+export function shapeOutline(shape) {
+  const { type, points, ellipseCenterPoint: center } = shape;
+  let corners = points ?? [];
+  if (center && shape.ellipseMajorAxisRadius > 0) {
+    const a = shape.ellipseMajorAxisRadius;
+    const b = shape.ellipseMinorAxisRadius || a;
+    const cos = Math.cos(shape.ellipseAngle || 0);
+    const sin = Math.sin(shape.ellipseAngle || 0);
+    corners = Array.from({ length: 48 }, (_, i) => {
+      const t = (i / 48) * 2 * Math.PI;
+      const x = a * Math.cos(t);
+      const y = b * Math.sin(t);
+      return { x: center.x + x * cos - y * sin, y: center.y + x * sin + y * cos };
+    });
+  }
+  if (corners.length < 2) {
+    return corners;
+  }
+  const path = type === 'straightLine' ? corners : [...corners, corners[0]];
+  const out = [path[0]];
+  for (let i = 1; i < path.length; i++) {
+    const from = path[i - 1];
+    const to = path[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 5));
+    for (let k = 1; k <= n; k++) {
+      out.push({ x: from.x + ((to.x - from.x) * k) / n, y: from.y + ((to.y - from.y) * k) / n });
+    }
+  }
+  return out;
 }

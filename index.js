@@ -1,58 +1,79 @@
-// Better Select: select strokes by drawing across or around them.
+// Better Select: select strokes by drawing across or around them, or erase them.
 //
-// Tap the sidebar button, then draw one stroke. Or skip the button and start
-// the stroke with a fish, see afterFish. When the pen lifts, that
-// stroke is removed and the native lasso selects:
-//   - by default: every stroke it crosses, however it winds
-//   - a closed shape, ending near where it started: every stroke mostly
-//     inside it
-// The lasso can only select by rectangle, so it also takes any stroke lying
-// fully inside the box around the selected strokes, and for a line, around
-// the line itself.
+// A sign is one stroke: a line drawn after a tap on the sidebar button, a line
+// with a fish at one end, see afterFish, or a line with a backwards fish, see
+// afterBackwardsFish. When the pen lifts, the sign is removed and the native lasso
+// takes what the line is about, the same way for all three:
+//   - every stroke it crosses, however it winds
+//   - or, when it ends near where it started, what is mostly inside
+// The lasso takes a rectangle, so it also takes any stroke that lies fully inside
+// the box around those. After a backwards fish all of it is deleted, which can be
+// undone, unless there is more than handwriting and shapes in it.
 
 import { AppRegistry, Image } from 'react-native';
 import { PluginManager, PluginCommAPI, PluginFileAPI } from 'sn-plugin-lib';
 import {
   bbox,
-  boxesOverlap,
-  polylinesCross,
-  fractionInside,
-  isClosed,
+  grow,
+  contains,
+  sameBox,
   unionBoxes,
-  growAndClamp,
-  afterFish,
-  closingOutline,
+  boxesOverlap,
   crossesBox,
   boxFractionInside,
+  polylinesTouch,
+  fractionInside,
+  afterFish,
+  afterBackwardsFish,
+  closingOutline,
+  shapeOutline,
 } from './geometry';
+import { settings, loadSettings } from './settings';
+import SettingsPage from './SettingsPage';
 import { name as appName } from './app.json';
 
 const BUTTON = 100;
 // ElementType.TYPE_STROKE; sn-plugin-lib does not export ElementType.
 const TYPE_STROKE = 0;
-const LASSO_MARGIN = 6;
-// Links and headings are framed a little outside their strokes.
-const ITEM_MARGIN = 6;
-// A stroke whose ends are at most this share of its size apart is a closed
-// outline, anything else selects what it crosses.
-const CLOSED_GAP = 0.35;
-// Share of a stroke's points that must lie inside an outline to select it.
-const MOSTLY_INSIDE = 0.5;
-
-// Width of a fish's body in pixels, about 12 to a mm on a Nomad. Raise the minimum if writing triggers it.
-const FISH_MIN = 12;
-const FISH_MAX = 300;
-// After a fish an outline has to end this close to its start.
-const FISH_CLOSED_GAP = 0.2;
 // The device's own lasso also reports its path as a pen up, with this pen type.
 const LASSO_PEN = 4;
 
-let armed = false;
-let busy = false;
+// Sizes are in pixels, about 12 to a mm on a Nomad.
+//
+// Size of a fish's body. Raise the minimum if writing triggers it.
+const SIGN_MIN = 12;
+const SIGN_MAX = 300;
+// Strokes this close have ink that touches.
+const TOUCH = 5;
+const LASSO_MARGIN = 6;
+// Links and headings are framed a little outside their strokes.
+const ITEM_MARGIN = 6;
+// How near a link counts when nothing is hit. The pen leaves no ink inside a
+// link, so a stroke may end at its frame, which can be well outside its strokes.
+const ITEM_REACH = 70;
 
-// The host needs a registered component, even though this plugin has no view.
-AppRegistry.registerComponent(appName, () => () => null);
+// A line is an outline when its ends are at most this share of its size apart, or
+// up to the second when it crosses nothing.
+const CLOSED_GAP = 0.35;
+const OPEN_GAP = 0.8;
+// Share of something that must lie inside an outline to count.
+const MOSTLY_INSIDE = 0.5;
+
+// How long the pen has to be off the page before the page is read, in ms.
+const PEN_REST = 500;
+
+let armed = false;
+
+AppRegistry.registerComponent(appName, () => SettingsPage);
 PluginManager.init();
+loadSettings().catch(() => {});
+
+PluginManager.registerConfigButton().catch(() => {});
+PluginManager.registerConfigButtonListener({
+  onClick() {
+    PluginManager.showPluginView().catch(() => {});
+  },
+});
 
 PluginManager.registerButton(1, ['NOTE'], {
   id: BUTTON,
@@ -69,33 +90,251 @@ PluginManager.registerButtonListener({
   },
 });
 
-PluginManager.registerEventListener('event_pen_up', 1, {
-  onMsg(elements) {
-    if (busy) {
-      return;
+// Changing the page while the pen is writing makes the note drop that stroke, or
+// crash. So keep track of the pen, and carry out one sign at a time.
+const pen = { down: false, moved: 0, strokes: 0 };
+let queue = Promise.resolve();
+let busySince = 0;
+
+PluginManager.registerMotionListener(1, {
+  onMsg({ toolType, action }) {
+    if (toolType === 2) {
+      pen.down = action === 0 || action === 2;
+      pen.moved = Date.now();
+      pen.strokes += action === 0 ? 1 : 0;
     }
-    const byButton = armed;
-    armed = false;
-    busy = true;
-    selectWith(elements, byButton)
-      .catch(() => {})
-      .finally(() => {
-        busy = false;
-      });
   },
 });
 
-async function readPoints(element) {
-  const accessor = element.stroke?.points;
-  if (!accessor) {
-    return [];
+// Waits until the pen has been off the page this long. It counts as lifted when
+// it is silent for long, in case the event for that was missed. Timers do not run
+// while the plugin has no view, so wait by asking for something.
+async function penUp(rest = 0) {
+  const start = Date.now();
+  while (Date.now() - pen.moved < (pen.down ? 1500 : rest)) {
+    if (Date.now() - start > 20000) {
+      throw new Error('the pen never rests');
+    }
+    await PluginCommAPI.getCurrentPageNum();
   }
-  const n = await accessor.size();
-  return n > 0 ? accessor.getRange(0, n) : [];
 }
 
+PluginManager.registerEventListener('event_pen_up', 1, {
+  onMsg(elements) {
+    const byButton = armed;
+    armed = false;
+    onStroke(elements, byButton).catch(() => {});
+  },
+});
+
+// Runs after every stroke, so it looks at the stroke alone, and touches the page
+// only when that is a sign.
+async function onStroke(elements, byButton) {
+  const line = (Array.isArray(elements) ? elements : [])
+    .filter(e => e.type === TYPE_STROKE)
+    .pop();
+  if (!line || (!byButton && line.stroke?.penType === LASSO_PEN)) {
+    return;
+  }
+  const points = await readPoints(line);
+  release([line]);
+  const sign = byButton ? { path: points } : signIn(points);
+  if (!sign) {
+    return;
+  }
+  // A call to the device can hang. Do not let that stop the plugin for good.
+  if (busySince && Date.now() - busySince > 60000) {
+    queue = Promise.resolve();
+  }
+  queue = queue.then(async () => {
+    busySince = Date.now();
+    await carryOut(line, points, sign).catch(() => {});
+    busySince = 0;
+  });
+}
+
+// The sign a stroke is: the path that goes with a fish, which may come first or last
+// in the stroke, and whether to erase, as after a backwards one. Left-handed
+// signs are the same ones in a mirror.
+function signIn(points) {
+  const flip = path => path.map(p => ({ x: -p.x, y: p.y }));
+  const mirror = path => (settings.leftHanded ? flip(path) : path);
+  const facing = mirror(points);
+  const erased = afterBackwardsFish(facing, SIGN_MIN, SIGN_MAX);
+  if (erased) {
+    return { path: mirror(erased), erase: true };
+  }
+  // Many words end in something like a fish, so one that comes last has to be as
+  // clear as a backwards one, which it is in a mirror.
+  const path =
+    afterFish(facing, SIGN_MIN, SIGN_MAX) ??
+    (afterBackwardsFish(flip(facing), SIGN_MIN, SIGN_MAX) &&
+      afterFish([...facing].reverse(), SIGN_MIN, SIGN_MAX));
+  return path && { path: mirror(path) };
+}
+
+async function carryOut(line, points, sign) {
+  let found;
+  let strokes;
+  do {
+    await penUp(PEN_REST);
+    strokes = pen.strokes;
+    found = await look(line, points, sign.path);
+  } while (found && pen.strokes !== strokes);
+  if (!found) {
+    return;
+  }
+
+  const { page, size, drawn, strokes: others, items, taken, box } = found;
+  const rect = lassoRect(box, size);
+  const around = lassoRect(unionBoxes([drawn.box, box]), size);
+  const linked = others.filter(s => items.some(item => item.members.includes(s.num)));
+  const erase =
+    sign.erase && taken.length === 0 && ![...items, ...linked].some(o => contains(rect, o.box));
+  // Removing the sign on its own clears the undo history. So erase it along with the
+  // rest, unless that takes more.
+  const together =
+    erase && ![...others, ...items].some(o => contains(around, o.box) && !contains(rect, o.box));
+
+  await penUp();
+  if (!together) {
+    unwrap(await PluginCommAPI.deletePageElements([drawn.num], page));
+    await penUp();
+  }
+  await PluginCommAPI.lassoElements(together ? around : rect);
+  if (erase) {
+    await penUp();
+    unwrap(await PluginCommAPI.deleteLassoElements());
+    await penUp();
+    await PluginCommAPI.setLassoBoxState(2);
+  }
+}
+
+// With some room around it, in whole pixels, and within the page.
+function lassoRect(box, { width, height }) {
+  const { left, top, right, bottom } = grow(box, LASSO_MARGIN);
+  return {
+    left: Math.max(0, Math.floor(left)),
+    top: Math.max(0, Math.floor(top)),
+    right: Math.min(width, Math.ceil(right)),
+    bottom: Math.min(height, Math.ceil(bottom)),
+  };
+}
+
+// What a sign is about on the page, or null when that is nothing: then it was not
+// meant as a sign, and the ink stays.
+async function look(stroke, points, path) {
+  const on = await readPage(stroke, points);
+  if (!on) {
+    return null;
+  }
+  const outline = closingOutline(path, CLOSED_GAP);
+  if (outline) {
+    return pick(on, null, outline);
+  }
+  if (!pick(on, path)) {
+    return pick(on, null, closingOutline(path, OPEN_GAP));
+  }
+  // A line also takes what fits in its own box, so lifting its end above a word
+  // takes what sits above it, like the dot of an i.
+  return pick(on, path, null, bbox(path));
+}
+
+// The strokes hit and the items taken by a path that goes over them, by an outline
+// they are mostly inside, or by a box they fit in, with the box around it all.
+// Or null.
+function pick(on, path, outline, within) {
+  const inside = share => outline && share(outline) >= MOSTLY_INSIDE;
+  const fits = ({ box }) => within && contains(within, box);
+  const over = ({ box, points }) =>
+    path && boxesOverlap(grow(box, TOUCH), bbox(path)) && polylinesTouch(path, points, TOUCH);
+  const hit = on.strokes.filter(s =>
+    s.e.layerNum === on.drawn.e.layerNum &&
+    (over(s) || fits(s) || inside(o => fractionInside(s.points, o))));
+
+  // A link or heading goes as a whole, so touching any part of it is enough. A
+  // picture often lies under other ink, so going over it counts only when nothing
+  // else is hit, like coming near a link.
+  const reaches = (item, by) => path && crossesBox(path, grow(item.box, by));
+  const nums = hit.map(s => s.num);
+  let taken = on.items.filter(item =>
+    fits(item) ||
+    inside(o => boxFractionInside(item.box, o)) ||
+    item.members.some(n => nums.includes(n)) ||
+    (!item.e.picture && reaches(item, 0)));
+  if (hit.length === 0 && taken.length === 0) {
+    taken = on.items.filter(item => reaches(item, item.e.picture ? 0 : ITEM_REACH));
+  }
+  const all = [...hit, ...taken];
+  return all.length > 0 ? { ...on, hit, taken, box: unionBoxes(all.map(({ box }) => box)) } : null;
+}
+
+// The page with its strokes and other items, and the drawn stroke on it, or null
+// when that is not there.
+async function readPage(line, points) {
+  const path = unwrap(await PluginCommAPI.getCurrentFilePath());
+  const page = unwrap(await PluginCommAPI.getCurrentPageNum());
+  const size = unwrap(await PluginFileAPI.getPageSize(path, page));
+  const elements = unwrap(await PluginFileAPI.getElements(page, path));
+
+  const all = [];
+  const inks = elements.filter(isInk);
+  while (inks.length > 0) {
+    const read = inks.splice(0, 50).map(async e => {
+      const own = await readPoints(e);
+      return { e, num: e.numInPage, points: own, box: bbox(own) };
+    });
+    all.push(...(await Promise.all(read)).filter(s => s.points.length > 0));
+  }
+  release(elements);
+
+  // The number decides what is deleted, so find the stroke by its place. A link
+  // can hide a part of it: then go by the number it came with, if it lies there.
+  const box = bbox(points);
+  const drawn =
+    all.filter(s => sameBox(s.box, box)).pop() ??
+    all.find(s => s.num === line.numInPage && (contains(box, s.box) || contains(s.box, box)));
+  // The page may have been turned meanwhile.
+  if (!drawn || unwrap(await PluginCommAPI.getCurrentPageNum()) !== page) {
+    return null;
+  }
+
+  const strokes = all.filter(s => s !== drawn);
+  const strokeBoxes = new Map(strokes.map(s => [s.num, s.box]));
+  const items = elements
+    .filter(e => !isInk(e))
+    .map(e => ({
+      e,
+      box: itemBox(e, strokeBoxes),
+      members: (e.link ?? e.title)?.controlTrailNums ?? [],
+    }))
+    .filter(item => item.box);
+  return { page, size, drawn, strokes, items };
+}
+
+// Handwriting, and the shapes the device makes of it when the pen is held still:
+// both are lines on the page, and handled alike.
+function isInk({ type, geometry, fiveStar }) {
+  return type === TYPE_STROKE || Boolean(geometry ?? fiveStar);
+}
+
+async function readPoints({ stroke, geometry, fiveStar }) {
+  if (geometry ?? fiveStar) {
+    return shapeOutline(geometry ?? fiveStar);
+  }
+  const n = (await stroke?.points?.size()) ?? 0;
+  return n > 0 ? stroke.points.getRange(0, n) : [];
+}
+
+// Frees what the device keeps in memory for these elements. Never all there is:
+// the next stroke may be waiting in it.
+function release(elements) {
+  elements.filter(e => e.uuid).forEach(e => PluginCommAPI.recycleElement(e.uuid));
+}
+
+// Some calls succeed with false for not done.
 function unwrap(res) {
-  if (!res?.success) {
+  if (!res?.success || res.result === false) {
     throw new Error(res?.error?.message ?? 'plugin API call failed');
   }
   return res.result;
@@ -126,99 +365,5 @@ function itemBox(element, strokeBoxes) {
   if (rect && rect.right > rect.left && rect.bottom > rect.top) {
     boxes.push(rect);
   }
-  if (boxes.length === 0) {
-    return null;
-  }
-  const box = unionBoxes(boxes);
-  return {
-    left: box.left - ITEM_MARGIN,
-    top: box.top - ITEM_MARGIN,
-    right: box.right + ITEM_MARGIN,
-    bottom: box.bottom + ITEM_MARGIN,
-  };
-}
-
-async function selectWith(penUpElements, byButton) {
-  const line = (Array.isArray(penUpElements) ? penUpElements : [])
-    .filter(e => e.type === TYPE_STROKE)
-    .pop();
-  if (!line || (!byButton && line.stroke?.penType === LASSO_PEN)) {
-    return;
-  }
-  // This runs after every stroke, so do not touch the page before the stroke
-  // is known to select.
-  const drawn = await readPoints(line);
-  const linePoints = byButton ? drawn : afterFish(drawn, FISH_MIN, FISH_MAX);
-  if (!linePoints) {
-    return;
-  }
-  try {
-    const path = unwrap(await PluginCommAPI.getCurrentFilePath());
-    const page = unwrap(await PluginCommAPI.getCurrentPageNum());
-    const size = unwrap(await PluginFileAPI.getPageSize(path, page));
-
-    const lineBox = bbox(linePoints);
-    const closed = byButton && isClosed(linePoints, CLOSED_GAP);
-    const outline = closed ? linePoints : byButton ? null : closingOutline(linePoints, FISH_CLOSED_GAP);
-
-    const picked = [];
-    const items = [];
-    const strokeBoxes = new Map();
-    for (const e of unwrap(await PluginFileAPI.getElements(page, path))) {
-      if (e.type !== TYPE_STROKE) {
-        items.push(e);
-        continue;
-      }
-      if (e.uuid === line.uuid || e.numInPage === line.numInPage) {
-        continue;
-      }
-      const points = await readPoints(e);
-      if (points.length === 0) {
-        continue;
-      }
-      const box = bbox(points);
-      strokeBoxes.set(e.numInPage, box);
-      if (!boxesOverlap(box, lineBox)) {
-        continue;
-      }
-      const hit = outline
-        ? fractionInside(points, outline) >= MOSTLY_INSIDE
-        : polylinesCross(linePoints, points);
-      if (hit) {
-        picked.push(box);
-      }
-    }
-
-    // The lasso takes a link or heading only as a whole, so touching any part of
-    // it picks all of it.
-    for (const item of items) {
-      const box = itemBox(item, strokeBoxes);
-      if (!box) {
-        continue;
-      }
-      const hit = outline
-        ? boxFractionInside(box, outline) >= MOSTLY_INSIDE
-        : crossesBox(linePoints, box);
-      if (hit) {
-        picked.push(box);
-      }
-    }
-
-    // A fish that selects nothing was not meant as one: leave the ink.
-    if (!byButton && picked.length === 0) {
-      return;
-    }
-
-    await PluginCommAPI.deletePageElements([line.numInPage], page);
-
-    if (picked.length > 0) {
-      // A line's own extent counts too, so lifting its end above a word also
-      // takes what sits above it, like the dot of an i.
-      const boxes = outline ? picked : [...picked, lineBox];
-      const rect = growAndClamp(unionBoxes(boxes), LASSO_MARGIN, size.width, size.height);
-      await PluginCommAPI.lassoElements(rect);
-    }
-  } finally {
-    PluginCommAPI.clearElementCache();
-  }
+  return boxes.length > 0 ? grow(unionBoxes(boxes), ITEM_MARGIN) : null;
 }

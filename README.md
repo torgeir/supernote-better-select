@@ -1,7 +1,7 @@
 # Better Select
 
 A Supernote plugin that selects handwriting by drawing across or around it,
-instead of tracing a lasso fully around every stroke.
+instead of tracing a lasso fully around every stroke. It also erases.
 
 Tap **Better select** in the note sidebar, then draw one stroke:
 
@@ -35,17 +35,65 @@ without lifting the pen:
 ╰──╯ ╲━━━H━━e━━l━━l━━o
 ```
 
-Start at the tip of the tail, go left around the body, cross your own line and
-continue to the right. The body can be as small as 1–2 mm, but it has to be on
-the left, with the tail pointing right.
+Start at the tip of the tail, go left around the body and cross your own line.
+The body can be as small as 1–2 mm, but it has to be on the left, with the tail
+you start on pointing right. A fish that turns into a round loop, and leaves
+straight up or down, works too if the line after it is long.
 
-A fish that selects nothing stays on the page as ink. If your handwriting
-triggers it, raise `FISH_MIN` in `index.js`.
+You can also draw it the other way: the line first, and the fish at the end.
+
+After a fish a circle can be quite open. If the line crosses nothing, it
+selects what it wraps around instead.
+
+A line or fish that selects nothing stays on the page as ink. If your handwriting
+triggers it, raise `SIGN_MIN` in `index.js`.
+
+## The backwards fish: erase
+
+Turn the fish around, and the same line, hook or circle erases instead:
+
+```
+            start here  ╲ ╭──╮
+                         ╳   │
+H━━e━━l━━l━━o━━━━━━━━━━━╱ ╰──╯
+```
+
+It follows the same rules as the fish, and can be as pointed as a triangle.
+
+It erases handwriting and shapes, also what lies fully inside the box around what it
+hits. Undo brings it back. With a link, heading, text box or picture among it, it
+selects instead.
+
+You can draw several in a row. They go after a short pause.
+
+## Examples
+
+Drawn on the left, the result on the right. From a simulation.
+
+| Fish | Backwards fish |
+| --- | --- |
+| ![Examples of selecting](docs/select.png) | ![Examples of erasing](docs/erase.png) |
+
+Some more:
+
+![More examples](docs/more.png)
+
+## Left-handed
+
+Open **Settings → Apps → Plugins → Better Select** and its settings to choose
+**Left-handed**. The two fish then swap: this one selects, and the other one erases.
+
+```
+            start here  ╲ ╭──╮
+                         ╳   │
+H━━e━━l━━l━━o━━━━━━━━━━━╱ ╰──╯
+```
 
 ## Limitations
 
-Selecting clears the note's undo history, with or without the button, as the
-Supernote does that whenever a plugin deletes a stroke.
+Selecting clears the note's undo history, as the Supernote does that when a plugin
+removes a stroke, and the fish has to go. Erasing does so only when other strokes lie
+close to the fish.
 
 Plugins can only ask the Supernote to lasso a rectangle, and the lasso selects
 every stroke that lies completely inside it. So besides the strokes you
@@ -61,10 +109,10 @@ running far past the word can take a small word lying near its tail.
 3. On the Supernote open **Settings → Apps → Plugins**, tap **Add Plugin** and
    pick `BetterSelect.snplg`.
 4. Allow file access when asked. The plugin reads the strokes on the current
-   page and deletes the stroke you drew to select with.
+   page, and deletes the stroke you drew and what you erase.
 
 To update, uninstall the old version first and install the new one the same
-way.
+way. You may have to choose left-handed again.
 
 Tested on a Nomad. It needs firmware with plugin support (Chauvet 3.30 or
 newer).
@@ -84,4 +132,5 @@ builds a release named after the commit's date and short hash, such as
 
 The plugin is plain JavaScript on
 [sn-plugin-lib](https://www.npmjs.com/package/sn-plugin-lib), without native
-code. The selection logic is in `index.js` and the geometry in `geometry.js`.
+code. The selecting and erasing is in `index.js`, the geometry in
+`geometry.js`, and the settings in `settings.js` and `SettingsPage.js`.

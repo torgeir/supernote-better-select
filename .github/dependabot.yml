@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Security updates only.
+    open-pull-requests-limit: 0
+    ignore:
+      # Has to match the React Native on the device and in sn-plugin-lib.
+      - dependency-name: react-native
+        versions: ['>=0.80.0']
+      - dependency-name: '@react-native/*'
+        versions: ['>=0.80.0']
