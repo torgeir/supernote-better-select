@@ -11,7 +11,7 @@
 // undone, unless there is more than handwriting and shapes in it.
 
 import { AppRegistry, Image } from 'react-native';
-import { PluginManager, PluginCommAPI, PluginFileAPI } from 'sn-plugin-lib';
+import { PluginManager, PluginCommAPI, PluginFileAPI, PluginNoteAPI } from 'sn-plugin-lib';
 import {
   bbox,
   grow,
@@ -195,12 +195,14 @@ async function carryOut(line, points, sign) {
   // Removing the sign on its own clears the undo history, but deleting it from the
   // lasso does not. So do that, along with what it erases or else by itself, when the
   // lasso takes nothing more. It may take shapes and items it only touches.
+  const takes = (area, { e, box: b, points: outline }) => {
+    if (e.type === TYPE_STROKE) {
+      return contains(area, b);
+    }
+    return outline ? crossesBox(outline, area) : boxesOverlap(area, b);
+  };
   const takesOnly = (area, wanted) =>
-    ![...others, ...items].some(
-      o =>
-        (o.e.type === TYPE_STROKE ? contains(area, o.box) : boxesOverlap(area, o.box)) &&
-        !(wanted && contains(wanted, o.box)),
-    );
+    ![...others, ...items].some(o => takes(area, o) && !(wanted && takes(wanted, o)));
   await penUp();
   if (erase && takesOnly(around, rect)) {
     await PluginCommAPI.lassoElements(around);
@@ -209,8 +211,16 @@ async function carryOut(line, points, sign) {
   }
   const own = lassoRect(drawn.box, size);
   if (!takesOnly(own) || !(await deleteAlone(own))) {
+    // Right after another sign the page that is read can be an old one, where the
+    // strokes have other numbers. Saving brings it up to date.
     await penUp();
-    unwrap(await PluginCommAPI.deletePageElements([drawn.num], page));
+    await PluginNoteAPI.saveCurrentNote();
+    const now = await readPage(line, points);
+    if (!now) {
+      return;
+    }
+    await penUp();
+    unwrap(await PluginCommAPI.deletePageElements([now.drawn.num], page));
   }
   await penUp();
   await PluginCommAPI.lassoElements(rect);
