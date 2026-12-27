@@ -4,14 +4,14 @@
   "private": true,
   "dependencies": {
     "react": "19.0.0",
-    "react-native": "0.79.2",
+    "react-native": "0.89.1",
     "sn-plugin-lib": "0.2.5"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
     "@react-native-community/cli": "18.0.0",
     "@react-native/babel-preset": "0.79.2",
-    "@react-native/metro-config": "0.79.2"
+    "@react-native/metro-config": "0.89.1"
   },
   "license": "MIT"
 }
