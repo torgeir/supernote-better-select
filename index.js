@@ -203,14 +203,12 @@ async function carryOut(line, points, sign) {
   };
   const takesOnly = (area, wanted) =>
     ![...others, ...items].some(o => takes(area, o) && !(wanted && takes(wanted, o)));
-  await penUp();
-  if (erase && takesOnly(around, rect)) {
-    await PluginCommAPI.lassoElements(around);
-    await deleteLassoed();
+  const allInk = lassoed => lassoed.every(isInk);
+  if (erase && takesOnly(around, rect) && (await lassoDelete(around, allInk))) {
     return;
   }
   const own = lassoRect(drawn.box, size);
-  if (!takesOnly(own) || !(await deleteAlone(own))) {
+  if (!takesOnly(own) || !(await lassoDelete(own, lassoed => lassoed.length === 1))) {
     // Right after another sign the page that is read can be an old one, where the
     // strokes have other numbers. Saving brings it up to date.
     await penUp();
@@ -222,32 +220,27 @@ async function carryOut(line, points, sign) {
     await penUp();
     unwrap(await PluginCommAPI.deletePageElements([now.drawn.num], page));
   }
-  await penUp();
-  await PluginCommAPI.lassoElements(rect);
-  if (erase) {
-    await deleteLassoed();
+  if (!erase || !(await lassoDelete(rect, allInk))) {
+    await penUp();
+    await PluginCommAPI.lassoElements(rect);
   }
 }
 
-// Deletes what is in the rectangle if that is a single thing, and tells if it was.
-async function deleteAlone(rect) {
+// Deletes what the lasso takes in the rectangle if that passes the check, as it may
+// take more than expected, and tells if it did.
+async function lassoDelete(rect, check) {
+  await penUp();
   await PluginCommAPI.lassoElements(rect);
   const lassoed = unwrap(await PluginCommAPI.getLassoElements());
+  const ok = check(lassoed);
   release(lassoed);
-  if (lassoed.length === 1) {
-    await deleteLassoed();
-    return true;
+  await penUp();
+  if (ok) {
+    unwrap(await PluginCommAPI.deleteLassoElements());
+    await penUp();
   }
-  await penUp();
   await PluginCommAPI.setLassoBoxState(2);
-  return false;
-}
-
-async function deleteLassoed() {
-  await penUp();
-  unwrap(await PluginCommAPI.deleteLassoElements());
-  await penUp();
-  await PluginCommAPI.setLassoBoxState(2);
+  return ok;
 }
 
 // With some room around it, in whole pixels, and within the page.
