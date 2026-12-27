@@ -214,7 +214,7 @@ async function carryOut(line, points, sign) {
     // Right after another sign the page that is read can be an old one, where the
     // strokes have other numbers. Saving brings it up to date.
     await penUp();
-    await PluginNoteAPI.saveCurrentNote();
+    unwrap(await PluginNoteAPI.saveCurrentNote());
     const now = await readPage(line, points);
     if (!now) {
       return;
