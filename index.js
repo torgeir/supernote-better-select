@@ -59,6 +59,8 @@ const OPEN_GAP = 0.8;
 // Share of something that must lie inside an outline to count.
 const MOSTLY_INSIDE = 0.5;
 
+const PERMISSIONS = ['plugin.permission.FILE:READ', 'plugin.permission.FILE:WRITE'];
+
 // How long the pen has to be off the page before the page is read, in ms.
 const PEN_REST = 500;
 
@@ -86,9 +88,34 @@ PluginManager.registerButtonListener({
   onButtonPress(event) {
     if (event.id === BUTTON) {
       armed = true;
+      refused = false;
+      permitted().then(ok => {
+        armed = armed && ok;
+      });
     }
   },
 });
+
+// Whether the plugin may read and change notes. Asks for what is missing. After a no
+// it asks again only when the button is tapped, as writing can look like a sign.
+let refused = false;
+async function permitted() {
+  try {
+    for (const permission of PERMISSIONS) {
+      if ((await PluginManager.hasPermission(permission)) > 0) {
+        continue;
+      }
+      const answer = refused ? 0 : await PluginManager.requestPermission(permission);
+      if (answer <= 0) {
+        refused = answer === 0;
+        return false;
+      }
+    }
+  } catch {
+    // Older firmware has no permissions to ask for.
+  }
+  return true;
+}
 
 // Changing the page while the pen is writing makes the note drop that stroke, or
 // crash. So keep track of the pen, and carry out one sign at a time.
@@ -148,7 +175,10 @@ async function onStroke(elements, byButton) {
   }
   queue = queue.then(async () => {
     busySince = Date.now();
-    await carryOut(line, points, sign).catch(() => {});
+    await penUp(PEN_REST)
+      .then(permitted)
+      .then(ok => ok && carryOut(line, points, sign))
+      .catch(() => {});
     busySince = 0;
   });
 }

@@ -108,8 +108,9 @@ running far past the word can take a small word lying near its tail.
    folder.
 3. On the Supernote open **Settings → Apps → Plugins**, tap **Add Plugin** and
    pick `BetterSelect.snplg`.
-4. Allow file access when asked. The plugin reads the strokes on the current
-   page, and deletes the stroke you drew and what you erase.
+4. The first time you use it in a note, choose **Always allow** when it asks to
+   read and modify files. It reads the strokes on the current page, and deletes
+   the stroke you drew and what you erase.
 
 To update, uninstall the old version first and install the new one the same
 way. You may have to choose left-handed again.
